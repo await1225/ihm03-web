@@ -72,6 +72,8 @@
   #cls .desc{color:var(--dim);font-size:13px}
   #cls.bad{border-left-color:var(--bad)} #cls.bad .big{color:var(--bad)}
   #cls.warn{border-left-color:var(--warn)} #cls.idle{border-left-color:var(--mute)}
+  #selFilter{background:var(--panel2);color:var(--text);border:1px solid var(--line);
+             border-radius:8px;padding:6px 8px;font-size:13px}
   label.chk{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px}
   #banner{display:none;margin:12px 14px 0;padding:12px 14px;border-radius:10px;
           background:#3a2a12;border:1px solid var(--warn);color:var(--text);font-size:14px}
@@ -103,7 +105,14 @@
   <h1>IHM03 馬達 AI 監控</h1>
   <span class="dot" id="connDot"></span>
   <span id="connInfo">未連線</span>
+  <select id="selFilter" title="藍牙清單篩選方式">
+    <option value="auto">篩選：自動</option>
+    <option value="mfr">篩選：廠商代碼</option>
+    <option value="name">篩選：名稱 Nero</option>
+    <option value="all">篩選：全部列出</option>
+  </select>
   <button class="primary" id="btnConn">連線藍牙</button>
+  <button id="btnForget" title="忘記記住的裝置，下次重新選">重選裝置</button>
   <button id="btnDisc" disabled>中斷</button>
   <span style="flex:1"></span>
   <button id="btnCsv">下載紀錄 CSV</button>
@@ -181,7 +190,6 @@
     <div class="ctl">
       <label class="chk"><input type="checkbox" id="chkFrameOnly" checked>連線後只收訊框（@Fmt,1#，省頻寬）</label>
       <label class="chk"><input type="checkbox" id="chkRawS">顯示 @S 狀態行</label>
-      <label class="chk"><input type="checkbox" id="chkAllDev">連線時列出所有藍牙裝置（找不到 Nero 時用）</label>
     </div>
     <pre id="raw"></pre>
     <div class="row">
@@ -210,6 +218,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 let writeChain = Promise.resolve();
 
 const NAME_PREFIX = "Nero";               /* 藍牙模組名稱開頭；改名後這裡跟著改 */
+const NERO_MFR_ID = 0x05D6;               /* 模組廣播裡的廠商代碼（杰理）；換模組要跟著改 */
 let userStop = false;                     /* 使用者按「中斷」→ 不自動重連 */
 
 async function connect(){
@@ -218,29 +227,52 @@ async function connect(){
     return;
   }
   try{
-    const all = document.getElementById("chkAllDev").checked;
-    /* 手機附近藍牙裝置多，預設只列出名稱開頭是 Nero 或有透傳服務的裝置。
-     * 各瀏覽器支援的條件不同（Bluefy 不一定支援多組 filters / namePrefix），
-     * 依序嘗試：參數不被接受會立刻丟錯，不會跳出選單；使用者按取消則停止。 */
-    const tries = all ? [] : [
-      {filters:[{namePrefix:NAME_PREFIX}, {services:[U16(0xffe0)]}], optionalServices:SERVICES},
-      {filters:[{namePrefix:NAME_PREFIX}], optionalServices:SERVICES},
-      {filters:[{services:[U16(0xffe0)]}], optionalServices:SERVICES}
-    ];
-    tries.push({acceptAllDevices:true, optionalServices:SERVICES});
+    const mode = document.getElementById("selFilter").value;
+    memSet("ihm03_filter", mode);
+    dev = null;
+
+    /* 1. 之前選過的裝置：直接連，不跳清單（「全部列出」時不用） */
+    if (mode !== "all" && navigator.bluetooth.getDevices){
+      try{
+        const saved = memGet("ihm03_dev");
+        const list = saved ? await navigator.bluetooth.getDevices() : [];
+        dev = list.find(d => d.id === saved) || null;
+        if (dev) connMode = "記住的裝置";
+      }catch(e){ dev = null; }
+    }
+
+    /* 2. 跳出清單。這顆模組廣播封包裡沒有名稱、也沒有 FFE0，
+     *    第一個封包只有廠商資料（杰理 0x05D6）→ 用它篩選最快最準。
+     *    名稱只在掃描回應裡，iPhone 要等一下才看得到。 */
+    const MFR  = {manufacturerData:[{companyIdentifier:NERO_MFR_ID}]};
+    const NAME = {namePrefix:NAME_PREFIX};
+    const ALL  = {acceptAllDevices:true, optionalServices:SERVICES};
+    const T = {
+      mfr : [["廠商代碼", {filters:[MFR], optionalServices:SERVICES}]],
+      name: [["名稱", {filters:[NAME], optionalServices:SERVICES}]],
+      all : [["全部列出", ALL]],
+      auto: [["廠商代碼＋名稱", {filters:[MFR, NAME], optionalServices:SERVICES}],
+             ["名稱", {filters:[NAME], optionalServices:SERVICES}],
+             ["全部列出", ALL]]
+    };
+    const tries = T[mode] || T.auto;
     connStep = "選擇裝置";
     let lastErr = null;
-    dev = null;
     for (let i = 0; i < tries.length && !dev; i++){
       try{
-        dev = await navigator.bluetooth.requestDevice(tries[i]);
-        connMode = i + 1;
+        dev = await navigator.bluetooth.requestDevice(tries[i][1]);
+        connMode = tries[i][0];
       }catch(e){
-        if (e && e.name === "NotFoundError") throw e;   /* 使用者取消，或沒有符合的裝置 */
+        /* 使用者按取消（或沒有符合的裝置）→ 停止；參數不被支援 → 換下一種 */
+        if (e && e.name === "NotFoundError"){
+          if (mode !== "all") toast("清單沒有 Nero1225？左邊篩選改「全部列出」再連一次", true);
+          throw e;
+        }
         lastErr = e;
       }
     }
     if (!dev) throw lastErr;
+    memSet("ihm03_dev", dev.id);                        /* 記住，下次直接連 */
     dev.addEventListener("gattserverdisconnected", onDisconnected);
     userStop = false;
     await openGatt();
@@ -253,9 +285,13 @@ async function connect(){
   }
 }
 
+/* localStorage 在某些情況會丟錯（無痕模式等），包起來 */
+function memGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function memSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){ /* 略過 */ } }
+
 /* 各瀏覽器丟出的錯誤格式不同（Bluefy 有時沒有 message） */
 let connStep = "";
-let connMode = 0;                         /* 第幾種選擇條件成功（除錯用） */
+let connMode = "";                        /* 用哪種條件選到裝置（除錯用） */
 function errText(err){
   if (!err) return "未知錯誤";
   if (typeof err === "string") return err;
@@ -710,6 +746,11 @@ function downloadCsv(){
 /* ===================== 按鈕 ===================== */
 const $ = id => document.getElementById(id);
 $("btnConn").onclick  = connect;
+$("btnForget").onclick = () => {
+  try{ localStorage.removeItem("ihm03_dev"); }catch(e){ /* 略過 */ }
+  toast("已忘記裝置，下次連線會重新跳清單", false);
+};
+{ const f = memGet("ihm03_filter"); if (f) $("selFilter").value = f; }
 $("btnDisc").onclick  = disconnect;
 $("btnStart").onclick = () => send("@St,1#");
 $("btnStop").onclick  = () => send("@St,0#");
