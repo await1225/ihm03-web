@@ -10,11 +10,36 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>IHM03 馬達 AI 監控</title>
+<script>
+/* 主題：dark / light / auto（跟隨系統）。放在最前面先套用，避免畫面閃一下 */
+function themeResolve(t){
+  if (t === "light" || t === "dark") return t;
+  return (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
+}
+(function(){
+  let t = "dark";
+  try{ t = localStorage.getItem("ihm03_theme") || "dark"; }catch(e){ /* 略過 */ }
+  document.documentElement.setAttribute("data-theme", themeResolve(t));
+})();
+</script>
 <style>
+  /* 深色（預設） */
   :root{
     --bg:#0f1418; --panel:#182027; --panel2:#1f2a33; --line:#2c3a45;
     --text:#e6edf2; --dim:#8a9aa6; --ok:#2fbf71; --warn:#f2b134; --bad:#e5484d;
-    --info:#4ea1ff; --mute:#56636d;
+    --info:#4ea1ff; --mute:#56636d; --cur:#c77dff; --banner:#3a2a12;
+    --btn-pri:#1f4f86; --btn-pri-b:#2b67ad; --btn-go:#1d5c3c; --btn-go-b:#2a7d53;
+    --btn-stop:#6b2326; --btn-stop-b:#8d3034;
+    color-scheme:dark;
+  }
+  /* 淺色 */
+  :root[data-theme="light"]{
+    --bg:#eef1f4; --panel:#ffffff; --panel2:#f3f6f8; --line:#d3dbe1;
+    --text:#1b2430; --dim:#5d6b77; --ok:#1e9a55; --warn:#c48300; --bad:#d6343a;
+    --info:#1f6fd1; --mute:#a3aeb7; --cur:#8a3fc7; --banner:#fff4dc;
+    --btn-pri:#1f6fd1; --btn-pri-b:#1a5fb4; --btn-go:#1e9a55; --btn-go-b:#17824a;
+    --btn-stop:#d6343a; --btn-stop-b:#b82a30;
+    color-scheme:light;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--text);
@@ -29,9 +54,15 @@
          border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer}
   button:hover:not(:disabled){border-color:var(--info)}
   button:disabled{opacity:.4;cursor:not-allowed}
-  button.primary{background:#1f4f86;border-color:#2b67ad}
-  button.go{background:#1d5c3c;border-color:#2a7d53}
-  button.stop{background:#6b2326;border-color:#8d3034}
+  button.primary{background:var(--btn-pri);border-color:var(--btn-pri-b);color:#fff}
+  button.go{background:var(--btn-go);border-color:var(--btn-go-b);color:#fff}
+  button.stop{background:var(--btn-stop);border-color:var(--btn-stop-b);color:#fff}
+  /* 主題選擇 bar */
+  #themeBar{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  #themeBar button{border:0;border-radius:0;padding:6px 12px;font-size:13px;
+                   background:var(--panel2);color:var(--dim)}
+  #themeBar button + button{border-left:1px solid var(--line)}
+  #themeBar button.sel{background:var(--info);color:#fff}
   main{padding:14px;display:grid;gap:14px;
        grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
@@ -76,7 +107,7 @@
              border-radius:8px;padding:6px 8px;font-size:13px}
   label.chk{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px}
   #banner{display:none;margin:12px 14px 0;padding:12px 14px;border-radius:10px;
-          background:#3a2a12;border:1px solid var(--warn);color:var(--text);font-size:14px}
+          background:var(--banner);border:1px solid var(--warn);color:var(--text);font-size:14px}
   #banner button{margin-top:8px}
 
   /* ---- 手機 ---- */
@@ -94,6 +125,7 @@
     #cls .big{font-size:20px}
     button{min-height:44px;padding:8px 16px}       /* 手指好按 */
     .ctl button{flex:1}
+    #themeBar button{min-height:36px;padding:6px 12px}
     canvas{height:140px}
     #events{height:200px}
     #raw{height:150px}
@@ -115,6 +147,9 @@
   <button id="btnForget" title="忘記記住的裝置，下次重新選">重選裝置</button>
   <button id="btnDisc" disabled>中斷</button>
   <span style="flex:1"></span>
+  <div id="themeBar" title="畫面主題">
+    <button data-t="dark">深色</button><button data-t="light">淺色</button><button data-t="auto">跟隨系統</button>
+  </div>
   <button id="btnCsv">下載紀錄 CSV</button>
 </header>
 
@@ -172,16 +207,16 @@
   <section class="card wide">
     <h2>趨勢（最近 5 分鐘）</h2>
     <canvas id="cSim"></canvas>
-    <div class="legend"><span style="background:#4ea1ff"></span>AI 相似度 sim
-      <span style="background:#e5484d"></span>門檻 70</div>
+    <div class="legend"><span style="background:var(--info)"></span>AI 相似度 sim
+      <span style="background:var(--bad)"></span>門檻 70</div>
     <canvas id="cUnb"></canvas>
-    <div class="legend"><span style="background:#f2b134"></span>不平衡振幅
-      <span style="background:#e5484d"></span>門檻</div>
+    <div class="legend"><span style="background:var(--warn)"></span>不平衡振幅
+      <span style="background:var(--bad)"></span>門檻</div>
     <canvas id="cRpm"></canvas>
-    <div class="legend"><span style="background:#2fbf71"></span>實際轉速
-      <span style="background:#8a9aa6"></span>目標轉速</div>
+    <div class="legend"><span style="background:var(--ok)"></span>實際轉速
+      <span style="background:var(--dim)"></span>目標轉速</div>
     <canvas id="cCur"></canvas>
-    <div class="legend"><span style="background:#c77dff"></span>馬達電流 Iq（A）</div>
+    <div class="legend"><span style="background:var(--cur)"></span>馬達電流 Iq（A）</div>
   </section>
 
   <!-- 原始資料 -->
@@ -636,7 +671,7 @@ function drawChart(id, series, ymin, ymax){
   const now = Date.now(), span = 300000;
   const X = pc => L + pw * (1 - (now - pc) / span);
   const Y = v => T + ph * (1 - (v - ymin) / (ymax - ymin));
-  g.strokeStyle = "#2c3a45"; g.fillStyle = "#8a9aa6"; g.font = "11px sans-serif"; g.lineWidth = 1;
+  g.strokeStyle = cssv("--line"); g.fillStyle = cssv("--dim"); g.font = "11px sans-serif"; g.lineWidth = 1;
   for (let k = 0; k <= 4; k++){
     const v = ymin + (ymax - ymin) * k / 4, y = Y(v);
     g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke();
@@ -660,28 +695,50 @@ function drawChart(id, series, ymin, ymax){
   }
 }
 
+/* 讀目前主題的顏色（圖表跟著主題變） */
+function cssv(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
 function drawCharts(){
   const aiOn = s => (s.ai === "NORMAL" || s.ai === "ANOMALY");
   const unbOn = s => (s.unb === "OK" || s.unb === "ALARM" || s.unb === "MASK");
   drawChart("cSim", [
-    {color:"#e5484d", width:1, dash:[5,4], get:s => aiOn(s) ? 70 : null},
-    {color:"#4ea1ff", get:s => aiOn(s) ? s.sim : null}
+    {color:cssv("--bad"), width:1, dash:[5,4], get:s => aiOn(s) ? 70 : null},
+    {color:cssv("--info"), get:s => aiOn(s) ? s.sim : null}
   ], 0, 100);
   const umax = Math.max(6, ...hist.map(s => unbOn(s) ? Math.max(s.amp, s.thr) * 1.2 : 0));
   drawChart("cUnb", [
-    {color:"#e5484d", width:1, dash:[5,4], get:s => unbOn(s) ? s.thr : null},
-    {color:"#f2b134", get:s => unbOn(s) ? s.amp : null}
+    {color:cssv("--bad"), width:1, dash:[5,4], get:s => unbOn(s) ? s.thr : null},
+    {color:cssv("--warn"), get:s => unbOn(s) ? s.amp : null}
   ], 0, Math.ceil(umax));
   drawChart("cRpm", [
-    {color:"#8a9aa6", width:1, dash:[5,4], get:s => s.motor === "RUN" ? s.tgt : null},
-    {color:"#2fbf71", get:s => s.rpm}
+    {color:cssv("--dim"), width:1, dash:[5,4], get:s => s.motor === "RUN" ? s.tgt : null},
+    {color:cssv("--ok"), get:s => s.rpm}
   ], 0, 1600);
   const cmax = Math.max(0.1, ...hist.map(s => s.cur !== null ? s.cur * 1.3 : 0));
   drawChart("cCur", [
-    {color:"#c77dff", get:s => s.cur}
+    {color:cssv("--cur"), get:s => s.cur}
   ], 0, Math.ceil(cmax * 20) / 20);
 }
 window.addEventListener("resize", drawCharts);
+
+/* ===================== 主題切換 ===================== */
+function themeGet(){ try{ return localStorage.getItem("ihm03_theme") || "dark"; }catch(e){ return "dark"; } }
+function themeApply(t){
+  try{ localStorage.setItem("ihm03_theme", t); }catch(e){ /* 略過 */ }
+  const real = themeResolve(t);
+  document.documentElement.setAttribute("data-theme", real);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", real === "light" ? "#ffffff" : "#182027");
+  document.querySelectorAll("#themeBar button").forEach(b => b.classList.toggle("sel", b.dataset.t === t));
+  drawCharts();
+}
+document.querySelectorAll("#themeBar button").forEach(b => b.onclick = () => themeApply(b.dataset.t));
+if (window.matchMedia){
+  const mq = matchMedia("(prefers-color-scheme: light)");
+  const onSys = () => { if (themeGet() === "auto") themeApply("auto"); };
+  if (mq.addEventListener) mq.addEventListener("change", onSys); else if (mq.addListener) mq.addListener(onSys);
+}
+themeApply(themeGet());
 
 /* ===================== 事件、原始資料、提示 ===================== */
 function addEvent(boardT, msg, cls){
