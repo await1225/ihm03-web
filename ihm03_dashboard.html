@@ -220,27 +220,79 @@ async function connect(){
     /* 手機附近藍牙裝置多，預設只列出名稱開頭是 Nero 或有透傳服務的裝置 */
     const opt = all ? {acceptAllDevices:true, optionalServices:SERVICES}
                     : {filters:[{namePrefix:NAME_PREFIX}, {services:[0xffe0]}], optionalServices:SERVICES};
+    connStep = "選擇裝置";
     dev = await navigator.bluetooth.requestDevice(opt);
     dev.addEventListener("gattserverdisconnected", onDisconnected);
     userStop = false;
     await openGatt();
   }catch(err){
-    if (err.name !== "NotFoundError") toast("連線失敗：" + err.message, true);
+    if (err && err.name === "NotFoundError") { setConn("未連線", ""); return; }   /* 使用者取消 */
+    const why = errText(err);
+    toast("連線失敗（" + connStep + "）：" + why, true);
+    addEvent(null, "連線失敗（" + connStep + "）：" + why, "bad");
     setConn("未連線", "");
   }
+}
+
+/* 各瀏覽器丟出的錯誤格式不同（Bluefy 有時沒有 message） */
+let connStep = "";
+function errText(err){
+  if (!err) return "未知錯誤";
+  if (typeof err === "string") return err;
+  return [err.name, err.message, err.code].filter(x => x !== undefined && x !== "").join(" ") || String(err);
+}
+
+/* 常見透傳模組的特徵值（瀏覽器不支援列舉時逐一嘗試） */
+const CHARS = [0xffe1, 0xfff1, 0xfff2, 0xffe9, 0xffe4,
+  "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+  "49535343-1e4d-4bd9-ba61-23c647249616", "49535343-8841-43f4-a8d4-ecbe34729bb3"];
+
+async function listServices(gatt){
+  try{
+    const s = await gatt.getPrimaryServices();
+    if (s && s.length) return s;
+  }catch(e){ /* 不支援列舉 → 逐一嘗試 */ }
+  const out = [];
+  for (const u of SERVICES){
+    try{ out.push(await gatt.getPrimaryService(u)); }catch(e){ /* 沒有這個服務 */ }
+  }
+  return out;
+}
+
+async function listChars(svc){
+  try{
+    const c = await svc.getCharacteristics();
+    if (c && c.length) return c;
+  }catch(e){ /* 不支援列舉 → 逐一嘗試 */ }
+  const out = [];
+  for (const u of CHARS){
+    try{ out.push(await svc.getCharacteristic(u)); }catch(e){ /* 沒有這個特徵值 */ }
+  }
+  return out;
 }
 
 /* 連上 GATT、找收送特徵值（第一次連線與自動重連共用） */
 async function openGatt(){
   setConn("連線中…", "");
+  connStep = "GATT 連線";
   const gatt = await dev.gatt.connect();
   rxChar = txChar = null;
-  for (const svc of await gatt.getPrimaryServices()){
-    for (const ch of await svc.getCharacteristics()){
+  connStep = "讀取服務";
+  const svcs = await listServices(gatt);
+  connStep = "讀取特徵值";
+  let firstCh = null;
+  for (const svc of svcs){
+    for (const ch of await listChars(svc)){
+      firstCh = firstCh || ch;
       const p = ch.properties || {};
       if (!rxChar && (p.notify || p.indicate)) rxChar = ch;
       if (!txChar && (p.writeWithoutResponse || p.write)) txChar = ch;
     }
+  }
+  /* 瀏覽器沒有回報屬性：用找到的第一個特徵值收送（HC 系列 FFE1 收送同一個） */
+  if ((!rxChar || !txChar) && firstCh){
+    rxChar = rxChar || firstCh;
+    txChar = txChar || firstCh;
   }
   /* 有些瀏覽器（例如 Bluefy 舊版）不回報 properties：改用常見 UUID FFE1 */
   if (!rxChar || !txChar){
@@ -250,8 +302,10 @@ async function openGatt(){
       txChar = txChar || ch;
     }catch(e){ /* 沒有 FFE0 / FFE1 */ }
   }
-  if (!rxChar || !txChar) throw new Error("找不到透傳特徵值（收 " + !!rxChar + " / 送 " + !!txChar + "）");
+  if (!rxChar || !txChar) throw new Error("找不到透傳特徵值（服務 " + svcs.length + " 個）");
+  connStep = "開啟通知";
   await rxChar.startNotifications();
+  connStep = "完成";
   rxChar.addEventListener("characteristicvaluechanged", e => onRx(dec.decode(e.target.value)));
   rxBuf = "";
   setConn("已連線：" + (dev.name || "裝置"), "on");
