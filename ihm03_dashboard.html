@@ -197,8 +197,10 @@
 "use strict";
 /* ===================== BLE ===================== */
 /* 汇承等透傳模組常見的 UUID；連線後自動找可通知（收）與可寫入（送）的特徵值 */
+/* 16 位元 UUID 一律寫成完整 128 位元字串（Bluefy 對數字格式的 UUID 會報錯） */
+const U16 = x => "0000" + x.toString(16).padStart(4, "0") + "-0000-1000-8000-00805f9b34fb";
 const SERVICES = [
-  0xffe0, 0xfff0, 0xffe5, 0xfee7,
+  U16(0xffe0), U16(0xfff0), U16(0xffe5), U16(0xfee7),
   "6e400001-b5a3-f393-e0a9-e50e24dcca9e",  /* Nordic UART */
   "49535343-fe7d-4ae5-8fa9-9fafd205e455"   /* Microchip transparent UART */
 ];
@@ -217,11 +219,28 @@ async function connect(){
   }
   try{
     const all = document.getElementById("chkAllDev").checked;
-    /* 手機附近藍牙裝置多，預設只列出名稱開頭是 Nero 或有透傳服務的裝置 */
-    const opt = all ? {acceptAllDevices:true, optionalServices:SERVICES}
-                    : {filters:[{namePrefix:NAME_PREFIX}, {services:[0xffe0]}], optionalServices:SERVICES};
+    /* 手機附近藍牙裝置多，預設只列出名稱開頭是 Nero 或有透傳服務的裝置。
+     * 各瀏覽器支援的條件不同（Bluefy 不一定支援多組 filters / namePrefix），
+     * 依序嘗試：參數不被接受會立刻丟錯，不會跳出選單；使用者按取消則停止。 */
+    const tries = all ? [] : [
+      {filters:[{namePrefix:NAME_PREFIX}, {services:[U16(0xffe0)]}], optionalServices:SERVICES},
+      {filters:[{namePrefix:NAME_PREFIX}], optionalServices:SERVICES},
+      {filters:[{services:[U16(0xffe0)]}], optionalServices:SERVICES}
+    ];
+    tries.push({acceptAllDevices:true, optionalServices:SERVICES});
     connStep = "選擇裝置";
-    dev = await navigator.bluetooth.requestDevice(opt);
+    let lastErr = null;
+    dev = null;
+    for (let i = 0; i < tries.length && !dev; i++){
+      try{
+        dev = await navigator.bluetooth.requestDevice(tries[i]);
+        connMode = i + 1;
+      }catch(e){
+        if (e && e.name === "NotFoundError") throw e;   /* 使用者取消，或沒有符合的裝置 */
+        lastErr = e;
+      }
+    }
+    if (!dev) throw lastErr;
     dev.addEventListener("gattserverdisconnected", onDisconnected);
     userStop = false;
     await openGatt();
@@ -236,6 +255,7 @@ async function connect(){
 
 /* 各瀏覽器丟出的錯誤格式不同（Bluefy 有時沒有 message） */
 let connStep = "";
+let connMode = 0;                         /* 第幾種選擇條件成功（除錯用） */
 function errText(err){
   if (!err) return "未知錯誤";
   if (typeof err === "string") return err;
@@ -243,7 +263,7 @@ function errText(err){
 }
 
 /* 常見透傳模組的特徵值（瀏覽器不支援列舉時逐一嘗試） */
-const CHARS = [0xffe1, 0xfff1, 0xfff2, 0xffe9, 0xffe4,
+const CHARS = [U16(0xffe1), U16(0xfff1), U16(0xfff2), U16(0xffe9), U16(0xffe4),
   "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
   "49535343-1e4d-4bd9-ba61-23c647249616", "49535343-8841-43f4-a8d4-ecbe34729bb3"];
 
@@ -297,7 +317,7 @@ async function openGatt(){
   /* 有些瀏覽器（例如 Bluefy 舊版）不回報 properties：改用常見 UUID FFE1 */
   if (!rxChar || !txChar){
     try{
-      const ch = await (await gatt.getPrimaryService(0xffe0)).getCharacteristic(0xffe1);
+      const ch = await (await gatt.getPrimaryService(U16(0xffe0))).getCharacteristic(U16(0xffe1));
       rxChar = rxChar || ch;
       txChar = txChar || ch;
     }catch(e){ /* 沒有 FFE0 / FFE1 */ }
@@ -311,7 +331,7 @@ async function openGatt(){
   setConn("已連線：" + (dev.name || "裝置"), "on");
   link.got = 0; link.lost = 0; link.rtt = null; link.pingAt = 0; cur = null; fwVer = "";
   enableCtl(true);
-  addEvent(null, "已連線 " + (dev.name || ""), "info");
+  addEvent(null, "已連線 " + (dev.name || "") + "（條件 " + connMode + "）", "info");
   if (document.getElementById("chkFrameOnly").checked) send("@Fmt,1#");
   send("@Ver#");
   send("@Sts#");
