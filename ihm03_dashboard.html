@@ -224,7 +224,7 @@ function themeResolve(t){
 
   <!-- 原始資料 -->
   <section class="card wide">
-    <h2>原始資料</h2>
+    <div class="h2row"><h2>原始資料</h2><button id="btnClrRaw" class="small">清除</button></div>
     <div class="ctl">
       <label class="chk"><input type="checkbox" id="chkFrameOnly" checked>連線後只收訊框（@Fmt,1#，省頻寬）</label>
       <label class="chk"><input type="checkbox" id="chkRawS">顯示 @S 狀態行</label>
@@ -808,6 +808,7 @@ function downloadCsv(){
 const $ = id => document.getElementById(id);
 $("btnConn").onclick  = connect;
 $("btnClrEv").onclick = () => { $("events").innerHTML = ""; };
+$("btnClrRaw").onclick = () => { rawLines.length = 0; $("raw").textContent = ""; };
 $("btnForget").onclick = () => {
   try{ localStorage.removeItem("ihm03_dev"); }catch(e){ /* 略過 */ }
   toast("已忘記裝置，下次連線會重新跳清單", false);
