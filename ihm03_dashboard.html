@@ -72,7 +72,10 @@ function themeResolve(t){
   .tile{background:var(--panel2);border-radius:10px;padding:12px;border-left:6px solid var(--mute)}
   .tile .lbl{font-size:12px;color:var(--dim)}
   .tile .val{font-size:26px;font-weight:700;margin-top:4px;line-height:1.1}
-  .tile .sub{font-size:13px;color:var(--dim);margin-top:4px}
+  .tile .sub{font-size:13px;color:var(--dim);margin-top:4px;white-space:pre-line}
+  .h2row{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px}
+  .h2row h2{margin:0}
+  button.small{padding:4px 12px;font-size:12px;min-height:0}
   .tile.ok{border-left-color:var(--ok)} .tile.warn{border-left-color:var(--warn)}
   .tile.bad{border-left-color:var(--bad)} .tile.info{border-left-color:var(--info)}
   .tile.bad .val{color:var(--bad)}
@@ -199,7 +202,7 @@ function themeResolve(t){
 
   <!-- 事件 -->
   <section class="card">
-    <h2>事件紀錄</h2>
+    <div class="h2row"><h2>事件紀錄</h2><button id="btnClrEv" class="small">清除</button></div>
     <ul id="events"></ul>
   </section>
 
@@ -628,7 +631,8 @@ function render(){
   tile("tTemp", s.temp === null ? "--" : s.temp + " °C", "",
        s.temp !== null && s.temp >= 70 ? "bad" : s.temp !== null && s.temp >= 55 ? "warn" : "");
   tile("tRun", s.run === null ? "--" : fmtDur(s.run),
-       s.runTot === null ? "" : (s.motor === "RUN" ? "本次｜" : "上次｜") + "開機後累計 " + fmtDur(s.runTot),
+       (s.motor === "RUN" ? "本次運轉" : "上次運轉（已停止）") +
+       (s.runTot === null ? "" : "\n開機後累計 " + fmtDur(s.runTot)),
        s.motor === "RUN" ? "info" : "");
   tile("tBoot", s.boots === null ? "--" : s.boots + " 次", "", "");
 
@@ -803,6 +807,7 @@ function downloadCsv(){
 /* ===================== 按鈕 ===================== */
 const $ = id => document.getElementById(id);
 $("btnConn").onclick  = connect;
+$("btnClrEv").onclick = () => { $("events").innerHTML = ""; };
 $("btnForget").onclick = () => {
   try{ localStorage.removeItem("ihm03_dev"); }catch(e){ /* 略過 */ }
   toast("已忘記裝置，下次連線會重新跳清單", false);
