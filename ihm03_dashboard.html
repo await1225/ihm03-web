@@ -484,8 +484,72 @@ function onRx(text){
   }
 }
 
+/* ===================== 數字訊框 → 內部格式 =====================
+ *  demo-v6 起訊框全部是十進位整數；這裡換回畫面用的名稱與單位，
+ *  舊韌體（文字格式）不經轉換，兩種都能顯示。                              */
+const C_MOTOR = ["IDLE", "START", "RUN", "STOP", "FAULT"];
+const C_SRC   = ["VR", "REM"];
+const C_AI    = ["OFF", "WAIT", "RANGE", "NORMAL", "ANOMALY", "ERROR"];
+const C_UNB   = ["OFF", "WAIT", "SKIP", "OK", "ALARM", "MASK"];
+const C_CLS   = ["NONE", "FRICTION", "LOAD_LOW", "UNBALANCE", "OTHER", "FAULT"];
+const C_BY    = ["BTN", "REM"];
+const C_EV    = {1:"BOOT", 2:"START", 3:"STOP", 4:"ACK", 5:"SPD", 6:"AI", 7:"UNB", 8:"FAULT", 9:"CLS"};
+const C_ERR   = {1:"ARG", 2:"RANGE", 3:"STATE"};
+const FAULT_BITS = [[1,"FOC 執行超時"],[2,"過電壓"],[4,"欠電壓"],[8,"過溫"],[16,"啟動失敗"],
+                    [32,"速度回授異常"],[64,"過電流"],[128,"軟體錯誤"],[1024,"驅動器保護"]];
+let newFmt = false;
+const isNum = x => /^-?\d+$/.test(x);
+const hex4 = d => (+d).toString(16).toUpperCase().padStart(4, "0");
+const pick = (arr, v) => (arr[+v] !== undefined ? arr[+v] : v);
+function faultText(hex){
+  const v = parseInt(hex, 16) || 0;
+  const names = FAULT_BITS.filter(b => v & b[0]).map(b => b[1]);
+  return v + "（0x" + hex + "）" + (names.length ? " " + names.join("、") : "");
+}
+function decodeFrame(p){
+  if (p[0] === "S" && isNum(p[2])){
+    newFmt = true;
+    const q = p.slice();
+    q[1] = (+p[1] / 10).toFixed(1);
+    q[2] = pick(C_MOTOR, p[2]); q[5] = pick(C_SRC, p[5]); q[6] = pick(C_AI, p[6]); q[8] = pick(C_UNB, p[8]);
+    q[9] = (+p[9] / 100).toFixed(2); q[10] = (+p[10] / 100).toFixed(2); q[11] = (+p[11] / 100).toFixed(2);
+    q[12] = hex4(p[12]);
+    if (p.length > 13) q[13] = (+p[13] / 1000).toFixed(3);
+    if (p.length > 14 && +p[14] === -999) q[14] = "NA";
+    if (p.length > 16) q[16] = pick(C_CLS, p[16]);
+    return q;
+  }
+  if (p[0] === "E" && isNum(p[2])){
+    newFmt = true;
+    const t = (+p[1] / 10).toFixed(1), ev = C_EV[+p[2]] || p[2], a = p.slice(3);
+    switch (ev){
+      case "BOOT":  return ["E", t, ev, "v" + a[0]];
+      case "START": return ["E", t, ev, pick(C_BY, a[0]), a[1]];
+      case "STOP":
+      case "ACK":   return ["E", t, ev, pick(C_BY, a[0])];
+      case "SPD":   return ["E", t, ev, pick(C_SRC, a[0]), a[1], a[2]];
+      case "AI":    return ["E", t, ev, pick(C_AI, a[0]), a[1]];
+      case "UNB":   return ["E", t, ev, +a[0] === 4 ? "ALARM" : "CLEAR", (+a[1] / 100).toFixed(2), (+a[2] / 100).toFixed(2)];
+      case "FAULT": return ["E", t, ev, hex4(a[0])];
+      case "CLS":   return ["E", t, ev, pick(C_CLS, a[0])];
+      default:      return ["E", t, ev].concat(a);
+    }
+  }
+  if (p[0] === "R"){
+    if (p.length === 4 && p[2] === "0"){                    /* 成功 @R,cmd,0,val */
+      newFmt = true;
+      return ["R", p[1], p[1] === "Ver" ? "v" + p[3] : p[3]];
+    }
+    if (p.length === 3 && newFmt && isNum(p[2])){           /* 失敗 @R,cmd,err */
+      if (+p[2] === 4) return ["R", "ERR", "UNKNOWN"];
+      return ["R", p[1], "ERR", C_ERR[+p[2]] || p[2]];
+    }
+  }
+  return p;
+}
+
 function onFrame(f){
-  const p = f.slice(1, -1).split(",");
+  const p = decodeFrame(f.slice(1, -1).split(","));
   switch (p[0]){
     case "S": if (document.getElementById("chkRawS").checked) logRaw(f); onStatus(p); break;
     case "E": logRaw(f); onEvent(p); break;
@@ -545,7 +609,7 @@ function onEvent(p){
                   else { msg = "AI 恢復正常"; cls = "ok"; } break;
     case "UNB":   if (p[3] === "ALARM"){ msg = "偵測到不平衡（" + p[4] + " > " + p[5] + "）"; cls = "bad"; }
                   else { msg = "不平衡解除"; cls = "ok"; } break;
-    case "FAULT": msg = "馬達故障 0x" + p[3]; cls = "bad"; break;
+    case "FAULT": msg = "馬達故障 " + faultText(p[3]); cls = "bad"; break;
     case "CLS":   msg = "異常分類：" + (CLS_TXT[p[3]] || [p[3]])[0]; cls = "bad"; break;
   }
   addEvent(t, msg, cls);
@@ -614,7 +678,7 @@ function render(){
   const s = cur;
   if (!s) return;
   tile("tMotor", MOTOR_TXT[s.motor] || s.motor,
-       s.motor === "FAULT" ? "故障碼 0x" + s.fault : "",
+       s.motor === "FAULT" ? "故障碼 " + faultText(s.fault) : "",
        s.motor === "FAULT" ? "bad" : s.motor === "RUN" ? "ok" : s.motor === "IDLE" ? "" : "info");
   tile("tSpeed", s.rpm, "目標 " + s.tgt + "（" + (s.src === "REM" ? "遠端" : "VR") + "）", s.motor === "RUN" ? "info" : "");
   tile("tAi", AI_TXT[s.ai] || s.ai,
