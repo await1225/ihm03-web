@@ -515,7 +515,7 @@ function decodeFrame(p){
     q[9] = (+p[9] / 100).toFixed(2); q[10] = (+p[10] / 100).toFixed(2); q[11] = (+p[11] / 100).toFixed(2);
     q[12] = hex4(p[12]);
     if (p.length > 13) q[13] = (+p[13] / 1000).toFixed(3);
-    if (p.length > 14 && +p[14] === -999) q[14] = "NA";
+    if (p.length > 14 && +p[14] === 999) q[14] = "NA";
     if (p.length > 16) q[16] = pick(C_CLS, p[16]);
     return q;
   }
