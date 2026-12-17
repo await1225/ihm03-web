@@ -1,20 +1,22 @@
 {
-  "name": "IHM03 馬達 AI 監控",
-  "short_name": "IHM03 AI",
+  "name": "AI Motor",
+  "short_name": "AI Motor",
   "start_url": "./ihm03_dashboard.html",
   "display": "standalone",
-  "background_color": "#0f1418",
-  "theme_color": "#182027",
+  "background_color": "#0B1F3A",
+  "theme_color": "#0E2A4D",
   "icons": [
     {
       "src": "icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     },
     {
       "src": "icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
