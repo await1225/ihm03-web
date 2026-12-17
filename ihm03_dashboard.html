@@ -10,6 +10,8 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>IHM03 馬達 AI 監控</title>
+<!-- App 版（Capacitor）用原生藍牙；在一般瀏覽器裡這個檔什麼都不做 -->
+<script src="ble-bridge.js"></script>
 <script>
 /* 主題：dark / light / auto（跟隨系統）。放在最前面先套用，避免畫面閃一下 */
 function themeResolve(t){
